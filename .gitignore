@@ -1,0 +1,15 @@
+# environment (setup.bat creates it)
+.venv/
+__pycache__/
+.pytest_cache/
+
+# your analysed streams, channel profiles, caches: personal data, never committed
+data/
+
+# models are downloaded by setup.bat; only the small class list ships
+models/*
+!models/yamnet_classes.json
+*.part
+
+# archives / local exports
+*.zip

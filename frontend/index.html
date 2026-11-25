@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>StreamClipper — find the moments chat went crazy</title>
+<style>
+  :root {
+    color-scheme: light;
+    --page: #f9f9f7; --surface: #fcfcfb; --raised: #ffffff;
+    --ink: #0b0b0b; --ink-2: #52514e; --muted: #898781;
+    --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+    --accent: #2a78d6; --accent-wash: rgba(42,120,214,0.10); --band: rgba(42,120,214,0.10);
+    --heat: #eb6834; --voice: #6250d6;
+    --funny: #2a78d6; --hype: #eb6834; --shock: #1baf7a; --sad: #eda100; --love: #e87ba4; --clip: #008300;
+    --critical: #d03b3b; --warn-bg: #fff6e0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --page: #0d0d0d; --surface: #1a1a19; --raised: #222221;
+      --ink: #f0efec; --ink-2: #c3c2b7; --muted: #898781;
+      --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+      --accent: #3987e5; --accent-wash: rgba(57,135,229,0.14); --band: rgba(57,135,229,0.14);
+      --heat: #d95926; --voice: #9085e9;
+      --funny: #3987e5; --hype: #d95926; --shock: #199e70; --sad: #c98500; --love: #d55181; --clip: #0ca30c;
+      --critical: #e66767; --warn-bg: #2a2416;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink);
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 24px 20px 80px; }
+  header { display: flex; align-items: baseline; gap: 12px; margin-bottom: 18px; }
+  header h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
+  header span { color: var(--ink-2); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  input[type=text], input[type=number] {
+    background: var(--raised); color: var(--ink); border: 1px solid var(--border); border-radius: 8px;
+    padding: 10px 12px; font: inherit; }
+  input[type=text] { flex: 1; min-width: 260px; font-size: 15px; }
+  input[type=number] { width: 90px; padding: 7px 9px; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--border);
+           background: var(--raised); color: var(--ink); padding: 8px 12px; }
+  button.primary { background: var(--accent); color: #fff; border-color: transparent; padding: 10px 18px; font-weight: 600; }
+  button:disabled { opacity: .55; cursor: default; }
+  button:hover:not(:disabled) { filter: brightness(1.06); }
+  details { margin-top: 12px; color: var(--ink-2); }
+  details summary { cursor: pointer; }
+  .adv { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 10px; }
+  .adv label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  .adv small { color: var(--muted); }
+  .history { margin-top: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip { font-size: 12px; padding: 4px 9px; border-radius: 999px; border: 1px solid var(--border);
+          background: var(--raised); color: var(--ink-2); cursor: pointer; max-width: 320px;
+          white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #progress { margin-top: 14px; display: none; }
+  .spinner { width: 14px; height: 14px; border: 2px solid var(--grid); border-top-color: var(--accent);
+             border-radius: 50%; animation: spin .8s linear infinite; display: inline-block; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .warn { background: var(--warn-bg); border-radius: 8px; padding: 8px 10px; margin-top: 8px; font-size: 12px; color: var(--ink-2); }
+  .err { color: var(--critical); font-weight: 600; }
+  #results { display: none; margin-top: 18px; }
+  .top { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
+  @media (max-width: 900px) { .top { grid-template-columns: 1fr; } }
+  .player { position: relative; aspect-ratio: 16/9; border-radius: 12px; overflow: hidden; background: #000; }
+  .player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+  .vtitle { font-size: 17px; font-weight: 650; margin: 0 0 2px; }
+  .vsub { color: var(--ink-2); margin-bottom: 14px; }
+  .tiles { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .tile { background: var(--raised); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { font-size: 12px; color: var(--ink-2); }
+  .tile .v { font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .tile .s { font-size: 11px; color: var(--muted); }
+  .section-h { display: flex; justify-content: space-between; align-items: baseline; margin: 22px 0 8px; gap: 10px; flex-wrap: wrap; }
+  .section-h h2 { font-size: 16px; margin: 0; }
+  .section-h .note { color: var(--ink-2); font-size: 12px; }
+  .chart { position: relative; }
+  .chart svg { display: block; width: 100%; }
+  .tooltip { position: absolute; pointer-events: none; background: var(--raised); border: 1px solid var(--border);
+             border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.12);
+             display: none; min-width: 150px; z-index: 5; }
+  .tooltip b { font-variant-numeric: tabular-nums; }
+  .tt-row { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+  .sw { width: 9px; height: 9px; border-radius: 2px; display: inline-block; flex: none; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); }
+  .legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .clips { display: grid; gap: 12px; }
+  .clipcard { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 14px; }
+  .clipcard.active { outline: 2px solid var(--accent); outline-offset: -1px; }
+  .rank { font-size: 22px; font-weight: 700; color: var(--ink-2); text-align: center; }
+  .rank .sc { display: block; font-size: 11px; font-weight: 500; color: var(--muted); }
+  .clip-h { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .time { font-variant-numeric: tabular-nums; font-weight: 650; font-size: 15px; }
+  .tag { font-size: 11px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--ink-2); }
+  .emo-chip { font-size: 12px; font-weight: 600; display: inline-flex; gap: 6px; align-items: center; }
+  .meter { height: 6px; background: var(--grid); border-radius: 999px; width: 120px; overflow: hidden; }
+  .meter > i { display: block; height: 100%; background: var(--accent); border-radius: 999px; }
+  .mix { display: flex; gap: 2px; height: 10px; margin: 10px 0 4px; border-radius: 4px; overflow: hidden; }
+  .mix > i { display: block; height: 100%; }
+  .mix-txt { font-size: 12px; color: var(--ink-2); display: flex; gap: 12px; flex-wrap: wrap; }
+  .mix-txt span { display: inline-flex; gap: 5px; align-items: center; }
+  .cols { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; margin-top: 10px; }
+  @media (max-width: 760px) { .cols { grid-template-columns: 1fr; } }
+  .cols h4 { margin: 0 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .msgs { margin: 0; padding: 0; list-style: none; font-size: 13px; }
+  .msgs li { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; border-bottom: 1px solid var(--grid); }
+  .msgs li:last-child { border-bottom: 0; }
+  .msgs .n { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .msgs .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); }
+  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+  .small { font-size: 12px; padding: 6px 10px; }
+  .weights { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px 18px; }
+  .weights label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-2); }
+  .weights .wv { font-variant-numeric: tabular-nums; color: var(--ink); font-weight: 600; }
+  input[type=range] { accent-color: var(--accent); width: 100%; }
+  select { background: var(--raised); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font: inherit; }
+  .vote { padding: 4px 8px; font-size: 13px; line-height: 1; }
+  .vote.on { background: var(--accent-wash); border-color: var(--accent); }
+  .player-ctl { display: flex; gap: 12px; align-items: center; font-size: 12px; color: var(--ink-2); margin-top: 6px; flex-wrap: wrap; }
+  .zoom-ctl { display: flex; gap: 8px; align-items: center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header><h1>StreamClipper</h1><span>Paste a finished YouTube live stream. We'll find the moments chat lost it.</span></header>
+
+  <div class="card">
+    <form id="form" class="row">
+      <input id="url" type="text" placeholder="https://www.youtube.com/watch?v=...  or  youtube.com/live/..." autocomplete="off" required>
+      <button id="go" class="primary" type="submit">Find highlights</button>
+    </form>
+    <details>
+      <summary>Advanced settings</summary>
+      <div class="adv">
+        <label>Chat delay (seconds)
+          <input id="lag" type="number" step="1" min="0" max="60" placeholder="auto">
+          <small>Blank = auto-calibrate from timestamped comments, else 10s.</small></label>
+        <label>Sensitivity threshold
+          <input id="threshold" type="number" step="0.5" min="1" max="15" value="3">
+          <small>Minimum hype score for a chat spike. Lower = more clips.</small></label>
+        <label>Setup before the moment (s)
+          <input id="pre_context" type="number" step="1" min="0" max="120" value="15"></label>
+        <label style="flex-direction:row;align-items:center;gap:8px">
+          <input id="refresh" type="checkbox"> Re-download chat &amp; comments (ignore cache)</label>
+        <label style="flex-direction:row;align-items:center;gap:8px">
+          <input id="audio" type="checkbox" checked> Analyze streamer audio (streamed in memory, never saved)</label>
+        <label style="flex-direction:row;align-items:center;gap:8px">
+          <input id="speech" type="checkbox" checked> Transcribe what the streamer says in the top clips (~5 s per clip)</label>
+        <label style="flex-direction:row;align-items:center;gap:8px">
+          <input id="use_profile" type="checkbox" checked> Use the channel profile (words, emoji meanings and voice learned from this channel's earlier streams)</label>
+      </div>
+    </details>
+    <div id="history" class="history"></div>
+    <div id="progress">
+      <div class="row"><span class="spinner" id="spin"></span><span id="pmsg">Starting...</span><span class="muted" id="ptime"></span></div>
+      <div id="pwarn"></div>
+    </div>
+  </div>
+
+  <div id="results">
+    <div class="top">
+      <div>
+        <div class="player" id="player"></div>
+        <div class="player-ctl">
+          <span id="now-playing">Click ▶ on a clip, or anywhere on a chart.</span>
+          <label><input type="checkbox" id="loop"> loop clip</label>
+        </div>
+      </div>
+      <div class="card">
+        <p class="vtitle" id="vtitle"></p>
+        <div class="vsub" id="vsub"></div>
+        <div class="tiles" id="tiles"></div>
+      </div>
+    </div>
+
+    <div class="section-h">
+      <h2>Hype timeline</h2>
+      <div class="zoom-ctl"><span class="note">drag on a chart to zoom · double-click to reset</span>
+        <button class="small" id="zoom-reset" style="display:none">Reset zoom</button></div>
+    </div>
+    <div class="note" id="tl-note" style="margin:-4px 0 8px"></div>
+    <div class="card">
+      <div class="chart" id="chart-score"></div>
+      <div id="audio-wrap" style="margin-top:14px">
+        <div class="section-h" style="margin:0 0 4px"><h2 style="font-size:13px;color:var(--ink-2)">Streamer audio excitement</h2>
+          <div class="note">Held loudness + raised pitch + brighter voice vs this streamer's normal. No lag: this is the moment itself.</div></div>
+        <div class="chart" id="chart-audio"></div>
+      </div>
+      <div id="heat-wrap" style="margin-top:14px">
+        <div class="section-h" style="margin:0 0 4px"><h2 style="font-size:13px;color:var(--ink-2)">YouTube “Most replayed”</h2>
+          <div class="note">How often viewers rewatch each part of the video (0 to 1)</div></div>
+        <div class="chart" id="chart-heat"></div>
+      </div>
+    </div>
+
+    <div class="section-h">
+      <h2>Scoring</h2>
+      <div class="note">How much each source counts. Re-score uses saved data, so there's no download (a few seconds).</div>
+    </div>
+    <div class="card">
+      <div class="weights" id="weights"></div>
+      <div class="row" style="margin-top:12px">
+        <select id="mode" aria-label="How many clips">
+          <option value="max">Top N clips</option>
+          <option value="perhour">Best N per hour of stream</option>
+        </select>
+        <input id="mode_n" type="number" min="1" max="100" step="1" value="20" aria-label="N">
+        <label style="font-size:12px;color:var(--ink-2)">Comments need ≥ <input id="min_likes" type="number" min="0" step="1" value="2" style="width:64px"> likes</label>
+        <button class="primary small" id="rescore">Re-score</button>
+        <button class="small" id="wreset">Reset to defaults</button>
+        <span class="muted" id="rescore-note" style="font-size:12px"></span>
+      </div>
+    </div>
+
+    <div class="section-h">
+      <h2 id="clips-h">Highlights</h2>
+      <div class="actions">
+        <div class="legend" id="legend"></div>
+        <button class="small" id="copy">Copy timestamps</button>
+        <button class="small" id="dl">Download JSON</button>
+      </div>
+    </div>
+    <div id="partial-note" class="warn" style="display:none;margin-bottom:10px"></div>
+    <div class="clips" id="clips"></div>
+    <div class="section-h"><h2>Channel profile</h2>
+      <div class="note">What this channel's audience and streamer are like, learned across every stream analyzed from it. Each new stream starts from this, then adds to it.</div></div>
+    <div class="card" id="profile-card"></div>
+    <div class="section-h"><h2>Words this chat taught us</h2>
+      <div class="note">Words many chatters suddenly typed together. Emotion comes from the emojis and words around them. Learned fresh for every stream, in any language.</div></div>
+    <div class="card"><div id="learned" class="history" style="margin:0"></div></div>
+  </div>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+let RESULT = null, POLL = null, RENDERED_PARTIAL = false;
+let VIEW = null;            // [t0, t1] when zoomed, null = whole stream
+let YTP = null, YT_READY = null, LOOP = null, FEEDBACK = {};
+const SOURCES = [["chat", "Chat reactions"], ["audio", "Streamer audio (shout, laugh)"], ["comments", "Timestamped comments"], ["heat", "YouTube Most replayed"]];
+const DEFAULT_W = { chat: 0.35, audio: 0.35, comments: 0.15, heat: 0.15 };
+let WEIGHTS = { ...DEFAULT_W, ...JSON.parse(localStorage.getItem("sc.weights") || "{}") };
+
+function renderWeights() {
+  $("#weights").innerHTML = SOURCES.map(([k, label]) => `<label>${label}
+      <input type="range" min="0" max="1" step="0.05" value="${WEIGHTS[k]}" data-w="${k}">
+      <span><span class="wv" id="wv-${k}">${Math.round(WEIGHTS[k] * 100)}</span> ${WEIGHTS[k] ? "" : "· off"}</span></label>`).join("");
+  document.querySelectorAll("[data-w]").forEach((el) => el.oninput = () => {
+    WEIGHTS[el.dataset.w] = +el.value; localStorage.setItem("sc.weights", JSON.stringify(WEIGHTS));
+    $("#wv-" + el.dataset.w).textContent = Math.round(+el.value * 100);
+    $("#rescore-note").textContent = "changed: press Re-score";
+  });
+}
+function scoringParams() {
+  const n = Math.max(1, Number($("#mode_n").value || 20));
+  return {
+    weights: WEIGHTS, comment_min_likes: Math.max(0, Number($("#min_likes").value || 0)),
+    max_clips: $("#mode").value === "max" ? n : 100, per_hour: $("#mode").value === "perhour" ? n : 0,
+    lag: $("#lag").value === "" ? null : Number($("#lag").value),
+    threshold: Number($("#threshold").value || 3), pre_context: Number($("#pre_context").value || 15),
+    use_profile: $("#use_profile").checked,
+  };
+}
+$("#mode").onchange = () => { $("#mode_n").value = $("#mode").value === "perhour" ? 5 : 20; $("#rescore-note").textContent = "changed: press Re-score"; };
+$("#wreset").onclick = () => { WEIGHTS = { ...DEFAULT_W }; localStorage.removeItem("sc.weights"); renderWeights(); $("#rescore-note").textContent = "defaults: press Re-score"; };
+$("#rescore").onclick = async () => {
+  if (!RESULT) return;
+  $("#rescore").disabled = true; $("#rescore-note").textContent = "re-scoring…";
+  try {
+    const r = await fetch("/api/rescore", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: RESULT.video.id, ...scoringParams() }) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "Re-score failed");
+    render(j); $("#rescore-note").textContent = `done in ${j.timings.rescore}s · ${j.clips.length} clips`;
+  } catch (e) { $("#rescore-note").textContent = e.message; }
+  $("#rescore").disabled = false;
+};
+renderWeights();
+
+const fmt = (sec) => {
+  sec = Math.max(0, Math.round(sec));
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+  return h ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}` : `${m}:${String(s).padStart(2, "0")}`;
+};
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (n) => Number(n).toLocaleString();
+
+// ---------------------------------------------------------------- history
+async function loadHistory() {
+  try {
+    const h = await (await fetch("/api/history")).json();
+    $("#history").innerHTML = h.length ? `<span class="muted" style="font-size:12px;align-self:center">Recent:</span>` +
+      h.map((v) => `<span class="chip" data-id="${esc(v.id)}" data-done="${v.analyzed ? 1 : 0}" title="${esc(v.title)}${v.analyzed ? " · click to open saved result" : ""}">${esc(v.title || v.id)}</span>`).join("") : "";
+    document.querySelectorAll(".chip[data-id]").forEach((c) => c.onclick = () => {
+      $("#url").value = "https://www.youtube.com/watch?v=" + c.dataset.id;
+      c.dataset.done === "1" ? openSaved(c.dataset.id) : start();
+    });
+  } catch {}
+}
+
+// ---------------------------------------------------------------- job flow
+$("#form").addEventListener("submit", (e) => { e.preventDefault(); start(); });
+
+async function start() {
+  const body = {
+    url: $("#url").value.trim(),
+    refresh: $("#refresh").checked,
+    audio: $("#audio").checked,
+    speech: $("#speech").checked && $("#audio").checked,
+    ...scoringParams(),
+  };
+  if (!body.url) return;
+  $("#go").disabled = true;
+  $("#progress").style.display = "block";
+  $("#spin").style.display = "inline-block";
+  $("#pmsg").textContent = "Starting..."; $("#pmsg").className = ""; $("#pwarn").innerHTML = "";
+  try {
+    const r = await fetch("/api/analyze", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || "Request failed");
+    clearInterval(POLL);
+    RENDERED_PARTIAL = false;
+    POLL = setInterval(() => poll(j.job_id), 1000);
+  } catch (err) { fail(err.message); }
+}
+
+async function poll(id) {
+  const j = await (await fetch("/api/jobs/" + id)).json();
+  $("#pmsg").textContent = j.message;
+  $("#ptime").textContent = `· ${j.elapsed}s`;
+  $("#pwarn").innerHTML = [...new Set(j.warnings)].slice(-3).map((w) => `<div class="warn">${esc(w)}</div>`).join("");
+  if (j.status === "running" && j.partial && !RENDERED_PARTIAL) {
+    RENDERED_PARTIAL = true;
+    render(j.partial);
+  }
+  if (j.status === "done") {
+    clearInterval(POLL); $("#go").disabled = false; $("#spin").style.display = "none";
+    $("#pmsg").textContent = `Done: found ${j.result.clips.length} highlights.`;
+    render(j.result); loadHistory();
+  } else if (j.status === "error") { clearInterval(POLL); fail(j.message); }
+}
+
+function fail(msg) {
+  $("#go").disabled = false; $("#spin").style.display = "none";
+  $("#pmsg").textContent = msg; $("#pmsg").className = "err";
+}
+
+// ---------------------------------------------------------------- render
+function renderProfile(R) {
+  const P = R.channel_profile;
+  const el = $("#profile-card");
+  if (!P) { el.innerHTML = `<span class="muted">Re-run this stream to build its channel profile.</span>`; return; }
+  const L = R.emotion_labels;
+  const lab = (e) => e ? esc(L[e] || e) : "unknown";
+  const sw = (e) => e ? `<i class="sw" style="background:var(--${e});margin-right:5px"></i>` : "";
+  const saved = P.saved_streams || (P.previous_streams || 0) + 1;
+  const head = P.previous_streams
+    ? `<b>${esc(P.channel || R.video?.channel || "This channel")}</b>: this analysis used what was learned from <b>${P.previous_streams}</b> earlier stream${P.previous_streams > 1 ? "s" : ""}
+       (${num(P.prior_terms)} reaction words${P.known_terms.length ? `, ${P.known_terms.length} of them showed up here` : ""}).`
+    : `First stream from <b>${esc(R.video?.channel || "this channel")}</b>. What this chat taught us is now saved, so the next stream from this channel starts with it.`;
+  const em = (P.emoji || []);
+  const emHtml = em.length ? em.map((r) => `<span class="chip" title="${r.votes} chatters typed it next to words that carry an emotion · ${Math.round(r.share * 100)}% ${lab(r.emotion)} · from ${esc(r.source)}">${sw(r.emotion)}${esc(r.emoji)} = ${lab(r.emotion)}${r.changed ? ` <span class="muted">(usually ${lab(r.default)})</span>` : ""}</span>`).join("")
+    : `<span class="muted">Not enough emoji used next to words yet to tell what they mean to this audience.</span>`;
+  const known = P.known_terms.length ? P.known_terms.map((t) => `<span class="chip">★ ${esc(t)}</span>`).join("") : "";
+  const A = P.audio || {};
+  const fmtDb = (v) => v == null ? "—" : `${v.toFixed(1)} dB`;
+  const fmtHz = (v) => v == null ? "—" : `${Math.round(v)} Hz`;
+  const audio = A.loudness_db == null ? "" : `<div class="muted" style="font-size:12px;margin-top:10px">Streamer's voice this stream: ${fmtDb(A.loudness_db)}, pitch ${fmtHz(A.pitch_hz)}`
+    + (A.channel_loudness_db != null ? ` · usual for this channel: ${fmtDb(A.channel_loudness_db)}, ${fmtHz(A.channel_pitch_hz)}. Audio peaks are judged against how excited this streamer usually gets.` : ".") + `</div>`;
+  el.innerHTML = `<div style="font-size:13px;margin-bottom:8px">${head} <span class="muted">${saved} stream${saved > 1 ? "s" : ""} in the profile.</span></div>
+    <div class="muted" style="font-size:12px;margin:8px 0 4px">What emojis mean to this audience</div><div class="history" style="margin:0">${emHtml}</div>
+    ${known ? `<div class="muted" style="font-size:12px;margin:10px 0 4px">Channel words that reacted again here</div><div class="history" style="margin:0">${known}</div>` : ""}
+    ${audio}`;
+}
+
+function render(R) {
+  const sameVideo = RESULT && RESULT.video && R.video && RESULT.video.id === R.video.id;
+  RESULT = R;
+  if (!sameVideo) { VIEW = null; FEEDBACK = {}; }
+  $("#results").style.display = "block";
+  const v = R.video, st = R.stats;
+  if (!sameVideo || !YTP) setPlayer(0, false);
+  if (!R.partial) loadFeedback(v.id);
+  $("#vtitle").textContent = v.title || v.id;
+  $("#vsub").innerHTML = `${esc(v.channel || "")} · ${st.duration_fmt} · <a href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">open on YouTube</a> · <a href="http://${location.hostname}:18410/?v=${encodeURIComponent(v.id)}" target="_blank" rel="noopener" title="Open these highlights in ShortsMaker (start it with ShortsMaker\\run.bat)"><b>Make Shorts →</b></a>`;
+  const noiseN = Object.values(st.noise || {}).reduce((a, b) => a + b, 0);
+  $("#tiles").innerHTML = [
+    ["Chat messages", st.has_chat ? num(st.messages) : (R.partial ? "…" : "—"), st.has_chat ? `${num(noiseN)} filtered (bots, polls, greetings)` : (R.partial ? "still downloading, results will update" : "no chat replay on this video")],
+    ["Unique chatters", st.has_chat ? num(st.chatters) : "—", st.has_chat ? `${Math.round((st.understood_share || 0) * 100)}% of messages understood` : ""],
+    ["Streamer audio", st.has_audio ? "Analyzed" : "Off", st.has_audio ? `${st.audio_peaks} excitement peaks · streamed, nothing saved` : "turn on in Advanced settings"],
+    ["Learned reaction words", num(st.learned_terms || 0), st.profile_streams
+      ? `${num(st.known_terms_used || 0)} already known from ${st.profile_streams} earlier stream${st.profile_streams > 1 ? "s" : ""} of this channel`
+      : "picked up from this chat automatically"],
+    ["Comments read", num(st.comments), `${num(st.timestamp_comments)} timestamps mentioned`],
+    ["Chat delay used", `${st.lag}s`, st.lag_source],
+  ].map(([k, val, s]) => `<div class="tile"><div class="k">${k}</div><div class="v">${val}</div><div class="s">${esc(s)}</div></div>`).join("");
+
+  $("#chart-score").style.display = (!st.has_chat && R.partial) ? "none" : "block";
+  $("#tl-note").textContent = (!st.has_chat && R.partial)
+    ? "Chat is still downloading. Its timeline appears here when it's done. Meanwhile: streamer audio and Most replayed below."
+    : st.has_chat
+    ? `Hype score = how unusual chat reactions are vs this stream's own normal. Chat is shifted back ${st.lag}s so the peaks line up with the video. Shaded = detected clips, click anywhere to jump.`
+    : "No chat replay. Highlights come from comments and the heatmap only.";
+  $("#legend").innerHTML = R.emotion_order.map((e) => `<span><i class="sw" style="background:var(--${e})"></i>${esc(R.emotion_labels[e])}</span>`).join("");
+  $("#clips-h").textContent = `Highlights (${R.clips.length})${R.partial ? " · early results" : ""}`;
+  $("#partial-note").style.display = R.partial ? "block" : "none";
+  $("#partial-note").textContent = R.partial || "";
+  drawCharts(); renderClips();
+  renderProfile(R);
+  $("#learned").innerHTML = (R.learned_terms || []).length ? R.learned_terms.map((t) =>
+    `<span class="chip" title="peak ${t.peak_chatters} chatters · ${t.bursts} burst(s) · ${Math.round(t.excited * 100)}% typed excitedly${t.known ? " · known from this channel's earlier streams" : ""}">${t.known ? "★ " : ""}${t.emotion
+      ? `<i class="sw" style="background:var(--${t.emotion});margin-right:5px"></i>` : ""}${esc(t.term)}${t.emotion ? ` · ${esc(R.emotion_labels[t.emotion])}` : " · topic"}</span>`).join("")
+    : `<span class="muted">No burst words found.</span>`;
+}
+
+function loadYT() {
+  if (YT_READY) return YT_READY;
+  YT_READY = new Promise((res) => {
+    window.onYouTubeIframeAPIReady = () => res();
+    const sc = document.createElement("script"); sc.src = "https://www.youtube.com/iframe_api"; document.head.appendChild(sc);
+  });
+  return YT_READY;
+}
+async function setPlayer(sec, autoplay) {
+  const id = RESULT.video.id;
+  await loadYT();
+  if (YTP && YTP._vid === id && YTP.seekTo) {
+    YTP.seekTo(sec, true); if (autoplay) YTP.playVideo(); return;
+  }
+  $("#player").innerHTML = `<div id="ytp"></div>`;
+  YTP = new YT.Player("ytp", { videoId: id, playerVars: { start: Math.floor(sec), autoplay: autoplay ? 1 : 0, rel: 0,
+                                                          origin: location.origin, playsinline: 1 } });
+  YTP._vid = id;
+}
+setInterval(() => {   // playhead on every chart + loop
+  if (!YTP || !YTP.getCurrentTime) return;
+  let t; try { t = YTP.getCurrentTime(); } catch { return; }
+  document.querySelectorAll(".chart").forEach((el) => el._playhead && el._playhead(t));
+  if (LOOP && $("#loop").checked && (t > LOOP.end || t < LOOP.start - 2)) YTP.seekTo(LOOP.start, true);
+}, 250);
+
+function playClip(c, card) {
+  LOOP = { start: c.start, end: c.end };
+  $("#now-playing").textContent = `Playing #${c.rank}: ${c.start_fmt} – ${c.end_fmt}`;
+  setPlayer(c.start, true);
+  document.querySelectorAll(".clipcard").forEach((x) => x.classList.remove("active"));
+  if (card) card.classList.add("active");
+  $("#player").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+// ---------------------------------------------------------------- charts
+function niceTicks(max, n) {
+  const step0 = max / n, p = Math.pow(10, Math.floor(Math.log10(step0)));
+  const step = [1, 2, 5, 10].map((m) => m * p).find((s) => s >= step0) || p * 10;
+  const out = []; for (let v = 0; v <= max + 1e-9; v += step) out.push(+v.toFixed(6)); return out;
+}
+function timeTicks(t0, t1, width) {
+  const opts = [5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200];
+  const want = Math.max(3, Math.floor(width / 110));
+  const step = opts.find((s) => (t1 - t0) / s <= want) || 7200;
+  const out = []; for (let t = Math.ceil(t0 / step) * step; t <= t1; t += step) out.push(t); return out;
+}
+function setView(v) {
+  VIEW = v && v[1] - v[0] >= 10 ? v : null;
+  $("#zoom-reset").style.display = VIEW ? "inline-block" : "none";
+  drawCharts();
+}
+$("#zoom-reset").onclick = () => setView(null);
+
+function drawCharts() {
+  const R = RESULT, tl = R.timeline, st = R.stats, lag = st.lag, bin = tl.bin;
+  drawChart("#chart-score", {
+    height: 240, series: tl.score, shift: st.has_chat ? lag : 0, bin, dur: st.duration,
+    color: css("--accent"), fillOpacity: 0.12, threshold: st.has_chat ? R.params.threshold : null,
+    bands: R.clips, label: "Hype score",
+    tooltip: (i, t) => {
+      const raw = i; // index in chat-time
+      const emos = R.emotion_order.map((e) => [e, tl.emotions[e][raw] || 0]).filter((x) => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
+      return `<div><b>${fmt(t)}</b> <span class="muted">video time</span></div>
+        <div class="tt-row">Hype score <b style="margin-left:auto">${(tl.score[raw] || 0).toFixed(1)}</b></div>
+        <div class="tt-row">Chatters (5s) <b style="margin-left:auto">${tl.chatters[raw] || 0}</b></div>
+        ${emos.map(([e, n]) => `<div class="tt-row"><i class="sw" style="background:var(--${e})"></i>${esc(R.emotion_labels[e])}<b style="margin-left:auto">${n}</b></div>`).join("")}
+        <div class="muted" style="margin-top:4px">click to play from here</div>`;
+    },
+  });
+  if ((tl.audio || []).length) {
+    $("#audio-wrap").style.display = "block";
+    drawChart("#chart-audio", {
+      height: 120, series: tl.audio, shift: 0, bin, dur: st.duration, color: css("--voice"), fillOpacity: 0.16,
+      threshold: R.params.audio_threshold, bands: R.clips, label: "Streamer audio excitement",
+      tooltip: (i, t) => `<div><b>${fmt(t)}</b></div><div class="tt-row">Audio excitement <b style="margin-left:auto">${(tl.audio[i] || 0).toFixed(1)}</b></div><div class="muted" style="margin-top:4px">click to play from here</div>`,
+    });
+  } else $("#audio-wrap").style.display = "none";
+  if (tl.heat.length) {
+    $("#heat-wrap").style.display = "block";
+    drawChart("#chart-heat", {
+      height: 110, series: tl.heat, shift: 0, bin, dur: st.duration, color: css("--heat"), fillOpacity: 0.18,
+      fixedMax: 1, bands: R.clips, label: "Most replayed",
+      tooltip: (i, t) => `<div><b>${fmt(t)}</b></div><div class="tt-row">Most replayed <b style="margin-left:auto">${(tl.heat[i] || 0).toFixed(2)}</b></div>`,
+    });
+  } else $("#heat-wrap").style.display = "none";
+}
+
+function drawChart(sel, o) {
+  const el = $(sel);
+  const W = Math.max(320, el.clientWidth), H = o.height, m = { l: 40, r: 12, t: 18, b: 24 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const [v0, v1] = VIEW || [0, o.dur];
+  const inView = o.series.map((v, i) => [Math.max(0, i * o.bin - o.shift), v]).filter(([t]) => t >= v0 - o.bin && t <= v1 + o.bin);
+  const maxV = o.fixedMax || Math.max(1, ...inView.map((p) => p[1])) * 1.08;
+  const x = (t) => m.l + ((t - v0) / (v1 - v0)) * iw, y = (v) => m.t + ih - (v / maxV) * ih;
+  const pts = inView.length ? inView : [[v0, 0], [v1, 0]];
+  const line = pts.map(([t, v], i) => `${i ? "L" : "M"}${x(t).toFixed(1)},${y(v).toFixed(1)}`).join("");
+  const area = `${line}L${x(pts[pts.length - 1][0]).toFixed(1)},${y(0)}L${x(pts[0][0]).toFixed(1)},${y(0)}Z`;
+  const yt = niceTicks(maxV, 4), xt = timeTicks(v0, v1, iw);
+  const cid = "clip" + sel.replace(/[^a-z]/g, "");
+  const grid = css("--grid"), axis = css("--axis"), muted = css("--muted");
+  let s = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(o.label)} over the stream">
+    <defs><clipPath id="${cid}"><rect x="${m.l}" y="0" width="${iw}" height="${H}"/></clipPath></defs><g clip-path="url(#${cid})">`;
+  yt.forEach((v) => { s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="${grid}" stroke-width="1"/>
+    <text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="${muted}">${v}</text>`; });
+  (o.bands || []).forEach((c) => {
+    s += `<rect x="${x(c.start)}" y="${m.t}" width="${Math.max(2, x(c.end) - x(c.start))}" height="${ih}" fill="${css("--band")}"/>`;
+  });
+  s += `<path d="${area}" fill="${o.color}" fill-opacity="${o.fillOpacity}"/>`;
+  s += `<path d="${line}" fill="none" stroke="${o.color}" stroke-width="1.5" stroke-linejoin="round"/></g>`;
+  if (o.threshold != null && o.threshold < maxV) {
+    s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(o.threshold)}" y2="${y(o.threshold)}" stroke="${muted}" stroke-dasharray="4 4" stroke-width="1"/>
+      <text x="${W - m.r}" y="${y(o.threshold) - 4}" text-anchor="end" font-size="11" fill="${muted}">threshold</text>`;
+  }
+  if (sel === "#chart-score") {
+    const shown = [...(o.bands || [])].sort((a, b) => a.start - b.start);
+    let lastX = -99;
+    shown.forEach((c) => { const cx = x((c.start + c.end) / 2); if (cx < m.l || cx > W - m.r || cx - lastX < 18) return; lastX = cx;
+      s += `<text x="${cx}" y="${m.t - 5}" text-anchor="middle" font-size="11" font-weight="600" fill="${css("--ink-2")}">#${c.rank}</text>`; });
+  }
+  s += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(0)}" y2="${y(0)}" stroke="${axis}" stroke-width="1"/>`;
+  xt.forEach((t) => { s += `<text x="${x(t)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="${muted}">${fmt(t)}</text>`; });
+  s += `<rect class="sel" x="0" y="${m.t}" width="0" height="${ih}" fill="${css("--accent")}" fill-opacity="0.15" visibility="hidden"/>
+        <line class="ph" x1="0" x2="0" y1="${m.t - 4}" y2="${m.t + ih}" stroke="${css("--critical")}" stroke-width="1.5" visibility="hidden"/>
+        <line class="xh" x1="0" x2="0" y1="${m.t}" y2="${m.t + ih}" stroke="${css("--ink-2")}" stroke-width="1" visibility="hidden"/>
+        <circle class="dot" r="4" fill="${o.color}" stroke="${css("--surface")}" stroke-width="2" visibility="hidden"/>
+        <rect class="hit" x="${m.l}" y="0" width="${iw}" height="${H}" fill="transparent" style="cursor:pointer"/></svg>
+        <div class="tooltip"></div>`;
+  el.innerHTML = s;
+  const svg = el.querySelector("svg"), tt = el.querySelector(".tooltip"), xh = el.querySelector(".xh"), dot = el.querySelector(".dot");
+  const ph = el.querySelector(".ph"), selr = el.querySelector(".sel");
+  el._playhead = (t) => {
+    const px = x(t);
+    if (px < m.l || px > W - m.r) return ph.setAttribute("visibility", "hidden");
+    ph.setAttribute("x1", px); ph.setAttribute("x2", px); ph.setAttribute("visibility", "visible");
+  };
+  const toIdx = (evt) => {
+    const r = svg.getBoundingClientRect(), px = (evt.clientX - r.left) * (W / r.width);
+    const t = Math.min(v1, Math.max(v0, v0 + ((px - m.l) / iw) * (v1 - v0)));
+    const i = Math.min(o.series.length - 1, Math.max(0, Math.round((t + o.shift) / o.bin)));
+    return { i, t, px: x(Math.max(0, i * o.bin - o.shift)), r };
+  };
+  const hit = el.querySelector(".hit");
+  let drag = null;
+  hit.addEventListener("mousedown", (evt) => { drag = toIdx(evt); evt.preventDefault(); });
+  hit.addEventListener("mousemove", (evt) => {
+    const { i, t, px, r } = toIdx(evt);
+    if (drag) {
+      const a = Math.min(x(drag.t), x(t)), b = Math.max(x(drag.t), x(t));
+      selr.setAttribute("x", a); selr.setAttribute("width", b - a); selr.setAttribute("visibility", "visible");
+    }
+    xh.setAttribute("x1", px); xh.setAttribute("x2", px); xh.setAttribute("visibility", "visible");
+    dot.setAttribute("cx", px); dot.setAttribute("cy", y(o.series[i] || 0)); dot.setAttribute("visibility", "visible");
+    tt.innerHTML = o.tooltip(i, t); tt.style.display = "block";
+    const left = (px / W) * r.width;
+    tt.style.left = (left > r.width - 190 ? left - tt.offsetWidth - 12 : left + 12) + "px";
+    tt.style.top = "8px";
+  });
+  hit.addEventListener("mouseleave", () => { tt.style.display = "none"; xh.setAttribute("visibility", "hidden"); dot.setAttribute("visibility", "hidden"); });
+  hit.addEventListener("mouseup", (evt) => {
+    if (!drag) return;
+    const { t } = toIdx(evt), t0 = drag.t; drag = null; selr.setAttribute("visibility", "hidden");
+    if (Math.abs(x(t) - x(t0)) > 8) return setView([Math.min(t, t0), Math.max(t, t0)]);   // drag = zoom
+    LOOP = null; $("#now-playing").textContent = `Playing from ${fmt(Math.max(0, t - 5))}`;
+    setPlayer(Math.max(0, t - 5), true);                                                     // click = play
+  });
+  hit.addEventListener("dblclick", () => setView(null));
+}
+
+let rT; window.addEventListener("resize", () => { clearTimeout(rT); rT = setTimeout(() => RESULT && drawCharts(), 150); });
+
+// ---------------------------------------------------------------- clip cards
+function renderClips() {
+  const R = RESULT, order = R.emotion_order;
+  if (!R.clips.length) { $("#clips").innerHTML = `<div class="card muted">No highlights crossed the threshold. Try lowering the sensitivity in Advanced settings.</div>`; return; }
+  $("#clips").innerHTML = R.clips.map((c, idx) => {
+    const segs = order.filter((e) => c.emotions[e] > 0.005);
+    const dom = c.dominant;
+    return `<div class="card clipcard" data-i="${idx}">
+      <div class="rank">#${c.rank}<span class="sc">score ${c.score}</span></div>
+      <div>
+        <div class="clip-h">
+          <button class="small" data-play="${idx}">▶ ${c.start_fmt} – ${c.end_fmt}</button>
+          <span class="emo-chip">${dom ? `<i class="sw" style="background:var(--${dom})"></i>` : ""}${esc(c.dominant_label)}</span>
+          <span class="meter" title="score ${c.score}/100"><i style="width:${Math.min(100, c.score)}%"></i></span>
+          ${c.sources.map((s) => `<span class="tag">${esc(s)}</span>`).join("")}
+          ${c.signals.families_firing != null ? `<span class="tag" title="independent sources that react here">${c.signals.families_firing >= 2 ? `✓ ${c.signals.families_firing} sources agree` : "1 source"}</span>` : ""}
+          ${R.partial ? "" : `<button class="small vote" data-vote="1" data-i="${idx}" title="good clip">👍</button><button class="small vote" data-vote="-1" data-i="${idx}" title="bad clip">👎</button>`}
+          <a class="small" href="https://www.youtube.com/watch?v=${esc(R.video.id)}&t=${Math.floor(c.start)}s" target="_blank" rel="noopener" style="margin-left:auto;font-size:12px">open at ${c.start_fmt} ↗</a>
+        </div>
+        ${segs.length ? `<div class="mix" role="img" aria-label="emotion mix">${segs.map((e) =>
+          `<i style="flex:${c.emotions[e]};background:var(--${e})" title="${esc(R.emotion_labels[e])} ${(c.emotions[e] * 100).toFixed(0)}%"></i>`).join("")}</div>
+          <div class="mix-txt">${segs.map((e) => `<span><i class="sw" style="background:var(--${e})"></i>${esc(R.emotion_labels[e])} ${(c.emotions[e] * 100).toFixed(0)}%</span>`).join("")}</div>` : ""}
+        <div class="muted" style="font-size:12px;margin-top:6px">
+          ${c.signals.chat_peak_z != null ? `Chat hype score ${c.signals.chat_peak_z.toFixed(1)} (3+ = unusual) · ` : ""}${num(c.chatters_in_window)} chatters / ${num(c.messages_in_window)} messages reacting
+          ${c.signals.comment_votes ? ` · ${c.signals.comment_votes} comment timestamp${c.signals.comment_votes > 1 ? "s" : ""}` : ""}
+          ${c.signals.audio_z != null ? ` · streamer audio ${c.signals.audio_z.toFixed(1)}${c.signals.streamer_sound ? ` (${c.signals.streamer_sound})` : ""}` : ""}
+          ${c.signals.heatmap ? ` · replay heat ${(c.signals.heatmap * 100).toFixed(0)}%` : ""}
+        </div>
+        ${c.flags.map((f) => `<div class="warn">⚠ ${esc(f)}</div>`).join("")}
+        <div class="cols">
+          <div><h4>What chat said</h4>${c.top_chat.length ? `<ul class="msgs">${c.top_chat.map((m) =>
+            `<li><span class="t" title="${esc(m.text)}">${esc(m.text)}</span><span class="n">×${m.count}</span></li>`).join("")}</ul>` : `<div class="muted">—</div>`}</div>
+          <div><h4>Comments pointing here</h4>${c.comments.length ? `<ul class="msgs">${c.comments.map((m) =>
+            `<li><span class="t" title="${esc(m.text)}">${esc(m.text)}</span><span class="n">♥ ${num(m.likes)}</span></li>`).join("")}</ul>` : `<div class="muted">—</div>`}</div>
+        </div>
+        ${(c.transcript || []).length ? `<div style="margin-top:10px"><h4 style="margin:0 0 4px;font-size:12px;color:var(--muted);font-weight:600;text-transform:uppercase;letter-spacing:.04em">What the streamer said <span style="text-transform:none;font-weight:400">(auto-translated)</span></h4>
+          <div style="font-size:13px;color:var(--ink-2);line-height:1.55">${c.transcript.map((sg) => {
+            const cue = (c.speech_cues || []).some((q) => Math.abs(q.t - sg.start) < 0.05);
+            return `<span class="muted" style="font-variant-numeric:tabular-nums;font-size:11px">${fmt(sg.start)}</span> ${cue ? `<b style="color:var(--ink)">${esc(sg.text)}</b>` : esc(sg.text)}`;
+          }).join("<br>")}</div></div>` : ""}
+      </div></div>`;
+  }).join("");
+  document.querySelectorAll("[data-play]").forEach((b) => b.onclick = () => {
+    const i = +b.dataset.play; playClip(RESULT.clips[i], b.closest(".clipcard"));
+  });
+  document.querySelectorAll("[data-vote]").forEach((b) => b.onclick = () => vote(RESULT.clips[+b.dataset.i], +b.dataset.vote));
+  markVotes();
+}
+
+const fkey = (c) => `${Math.round(c.start)}-${Math.round(c.end)}`;
+async function loadFeedback(id) {
+  try {
+    const list = await (await fetch("/api/feedback/" + id)).json();
+    FEEDBACK = {}; list.forEach((v) => FEEDBACK[`${Math.round(v.start)}-${Math.round(v.end)}`] = v.vote);
+    markVotes();
+  } catch {}
+}
+function markVotes() {
+  document.querySelectorAll("[data-vote]").forEach((b) => {
+    const c = RESULT.clips[+b.dataset.i];
+    b.classList.toggle("on", FEEDBACK[fkey(c)] === +b.dataset.vote);
+  });
+}
+async function vote(c, v) {
+  const now = FEEDBACK[fkey(c)] === v ? 0 : v;        // clicking the same vote again clears it
+  await fetch("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id: RESULT.video.id, start: c.start, end: c.end, vote: now }) });
+  if (now) FEEDBACK[fkey(c)] = now; else delete FEEDBACK[fkey(c)];
+  markVotes();
+}
+
+$("#copy").onclick = async () => {
+  const txt = RESULT.clips.map((c) => `#${c.rank}  ${c.start_fmt} - ${c.end_fmt}  [${c.dominant_label}]  score ${c.score}`).join("\n");
+  await navigator.clipboard.writeText(txt); $("#copy").textContent = "Copied!"; setTimeout(() => $("#copy").textContent = "Copy timestamps", 1500);
+};
+$("#dl").onclick = () => {
+  const blob = new Blob([JSON.stringify(RESULT, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `highlights_${RESULT.video.id}.json`; a.click();
+};
+
+loadHistory();
+const qp = new URLSearchParams(location.search);
+// ?view=ID opens a saved result instantly; ?v=ID / ?url=... runs the analysis
+async function openSaved(id) {
+  const r = await fetch("/api/result/" + encodeURIComponent(id));
+  if (!r.ok) { $("#url").value = "https://www.youtube.com/watch?v=" + id; return start(); }
+  $("#progress").style.display = "block"; $("#spin").style.display = "none"; $("#pwarn").innerHTML = "";
+  $("#pmsg").className = ""; $("#pmsg").textContent = "Saved result. Press Find highlights to re-analyze with new settings.";
+  $("#ptime").textContent = "";
+  render(await r.json());
+}
+if (qp.get("view")) { $("#url").value = "https://www.youtube.com/watch?v=" + qp.get("view"); openSaved(qp.get("view")); }
+else if (qp.get("v") || qp.get("url")) { $("#url").value = qp.get("url") || "https://www.youtube.com/watch?v=" + qp.get("v"); start(); }
+</script>
+</body>
+</html>
